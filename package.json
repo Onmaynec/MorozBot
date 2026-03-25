@@ -1,0 +1,30 @@
+{
+  "name": "contracts-bot-v3",
+  "version": "3.0.0",
+  "description": "Contracts Bot v3.0 - Full-featured Discord bot with React Admin Panel, REST API, and advanced security",
+  "private": true,
+  "workspaces": [
+    "admin-panel",
+    "api",
+    "bot"
+  ],
+  "scripts": {
+    "install:all": "npm install && cd admin-panel && npm install && cd ../api && npm install",
+    "dev": "concurrently \"npm run dev:api\" \"npm run dev:admin\"",
+    "dev:api": "cd api && npm run dev",
+    "dev:admin": "cd admin-panel && npm run dev",
+    "dev:bot": "cd bot && npm run dev",
+    "build": "cd admin-panel && npm run build",
+    "start": "cd api && npm start",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:studio": "prisma studio",
+    "setup": "bash scripts/setup.sh"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  },
+  "dependencies": {
+    "@prisma/client": "^5.7.0"
+  }
+}
