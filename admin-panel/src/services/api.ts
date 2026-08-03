@@ -18,7 +18,7 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
+    if (error.response?.status === 401 && useAuthStore.getState().token) {
       useAuthStore.getState().logout()
       window.location.href = '/login'
     }
@@ -30,10 +30,12 @@ api.interceptors.response.use(
 
 export const authApi = {
   login: (code: string, guildId: string) => api.post('/auth/login', { code, guildId }),
-  verify2FA: (code: string, tempToken: string) =>
-    api.post('/auth/2fa/verify', { code }, {
-      headers: { Authorization: `Bearer ${tempToken}` },
-    }),
+  verify2FA: (code: string, tempToken?: string) =>
+    tempToken
+      ? api.post('/auth/2fa/verify', { code }, {
+          headers: { Authorization: `Bearer ${tempToken}` },
+        })
+      : api.post('/auth/2fa/enable', { code }),
   setup2FA: () => api.post('/auth/2fa/setup'),
   enable2FA: (code: string) => api.post('/auth/2fa/enable', { code }),
   disable2FA: (code: string) => api.post('/auth/2fa/disable', { code }),
