@@ -1,118 +1,105 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { Shield, Loader2, AlertCircle } from 'lucide-react'
+import type { FormEvent } from 'react'
+import { Navigate } from 'react-router-dom'
+import { Loader2, Shield, Snowflake } from 'lucide-react'
 import { useAuthStore } from '../stores/authStore'
-import { authApi } from '../services/api'
-import toast from 'react-hot-toast'
+
+const clientId = import.meta.env.VITE_DISCORD_CLIENT_ID
+const redirectUri =
+  import.meta.env.VITE_DISCORD_REDIRECT_URI || `${window.location.origin}/auth/callback`
 
 export default function Login() {
-  const navigate = useNavigate()
-  const { setAuth } = useAuthStore()
-  
-  const [code, setCode] = useState('')
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
   const [guildId, setGuildId] = useState('')
-  const [isLoading, setIsLoading] = useState(false)
+  const [isRedirecting, setIsRedirecting] = useState(false)
   const [error, setError] = useState('')
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setError('')
-    setIsLoading(true)
+  if (isAuthenticated) return <Navigate to="/" replace />
 
-    try {
-      const response = await authApi.login(code, guildId)
-      const { user, token, guilds } = response.data
-      
-      setAuth(user, token, guildId)
-      toast.success('Добро пожаловать!')
-      navigate('/')
-    } catch (err: any) {
-      setError(err.response?.data?.error || 'Ошибка входа')
-      toast.error('Ошибка входа')
-    } finally {
-      setIsLoading(false)
+  const startOAuth = (event: FormEvent) => {
+    event.preventDefault()
+    setError('')
+
+    if (!clientId) {
+      setError('Не задан VITE_DISCORD_CLIENT_ID')
+      return
     }
+
+    const normalizedGuildId = guildId.trim()
+    if (!/^\d{17,20}$/.test(normalizedGuildId)) {
+      setError('Введите корректный ID Discord-сервера')
+      return
+    }
+
+    const state = crypto.randomUUID()
+    sessionStorage.setItem('moroz_oauth_state', state)
+    sessionStorage.setItem('moroz_oauth_guild_id', normalizedGuildId)
+
+    const params = new URLSearchParams({
+      client_id: clientId,
+      response_type: 'code',
+      redirect_uri: redirectUri,
+      scope: 'identify email guilds',
+      state,
+      prompt: 'consent',
+    })
+
+    setIsRedirecting(true)
+    window.location.assign(`https://discord.com/oauth2/authorize?${params.toString()}`)
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-600 to-purple-700 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-8">
-        {/* Logo */}
-        <div className="text-center mb-8">
-          <div className="w-20 h-20 bg-blue-100 rounded-full flex items-center justify-center mx-auto mb-4">
-            <Shield className="w-10 h-10 text-blue-600" />
+    <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
+      <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-8 shadow-2xl">
+        <div className="mb-8 text-center">
+          <div className="mx-auto mb-4 flex h-20 w-20 items-center justify-center rounded-2xl bg-cyan-500/10 text-cyan-300">
+            <Snowflake className="h-10 w-10" />
           </div>
-          <h1 className="text-2xl font-bold text-gray-900">Contracts Bot</h1>
-          <p className="text-gray-500">Admin Panel v3.0</p>
+          <h1 className="text-3xl font-bold text-white">MorozBot</h1>
+          <p className="mt-2 text-slate-400">Admin Panel v3.1</p>
         </div>
 
-        {/* Error */}
         {error && (
-          <div className="mb-6 p-4 bg-red-50 rounded-lg flex items-center text-red-700">
-            <AlertCircle className="w-5 h-5 mr-2" />
+          <div className="mb-5 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200">
             {error}
           </div>
         )}
 
-        {/* Form */}
-        <form onSubmit={handleSubmit} className="space-y-6">
+        <form onSubmit={startOAuth} className="space-y-5">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
-              Discord Auth Code
+            <label className="mb-2 block text-sm font-medium text-slate-200">
+              ID Discord-сервера
             </label>
             <input
-              type="text"
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              placeholder="Введите код авторизации"
-              className="w-full px-4 py-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-              required
-            />
-            <p className="text-xs text-gray-500 mt-1">
-              Используйте команду /admin в Discord для получения кода
-            </p>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
-              ID Сервера
-            </label>
-            <input
-              type="text"
               value={guildId}
-              onChange={(e) => setGuildId(e.target.value)}
-              placeholder="Введите ID сервера"
-              className="w-full px-4 py-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+              onChange={(event) => setGuildId(event.target.value)}
+              placeholder="123456789012345678"
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-4 py-3 text-white outline-none transition focus:border-cyan-400"
+              autoComplete="off"
               required
             />
+            <p className="mt-2 text-xs text-slate-500">
+              Включите режим разработчика Discord и скопируйте ID сервера.
+            </p>
           </div>
 
           <button
             type="submit"
-            disabled={isLoading}
-            className="w-full flex items-center justify-center px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50"
+            disabled={isRedirecting}
+            className="flex w-full items-center justify-center rounded-lg bg-indigo-500 px-5 py-3 font-semibold text-white transition hover:bg-indigo-400 disabled:opacity-60"
           >
-            {isLoading ? (
-              <>
-                <Loader2 className="w-5 h-5 mr-2 animate-spin" />
-                Вход...
-              </>
+            {isRedirecting ? (
+              <Loader2 className="mr-2 h-5 w-5 animate-spin" />
             ) : (
-              'Войти'
+              <Shield className="mr-2 h-5 w-5" />
             )}
+            Войти через Discord
           </button>
         </form>
 
-        {/* Instructions */}
-        <div className="mt-8 p-4 bg-gray-50 rounded-lg">
-          <h3 className="font-medium text-gray-900 mb-2">Как получить доступ:</h3>
-          <ol className="text-sm text-gray-600 space-y-2 list-decimal list-inside">
-            <li>Откройте Discord сервер</li>
-            <li>Введите команду <code className="bg-gray-200 px-1 rounded">/admin</code></li>
-            <li>Скопируйте код авторизации</li>
-            <li>Вставьте код выше</li>
-          </ol>
-        </div>
+        <p className="mt-6 text-center text-xs text-slate-500">
+          Доступ разрешён только к серверам, где установлен MorozBot.
+        </p>
       </div>
     </div>
   )
