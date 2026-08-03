@@ -5,118 +5,106 @@ import { auditLog } from '../middleware/audit.js'
 
 const router = Router()
 const prisma = new PrismaClient()
+const currentDate = () => new Date().toLocaleDateString('ru-RU')
+const currentTime = () => new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
 
-// Get current table
+function parseRuDate(value) {
+  const [day, month, year] = String(value || '').split('.').map(Number)
+  if (!day || !month || !year) return 0
+  return Date.UTC(year, month - 1, day)
+}
+
 router.get('/:guildId/table', requirePermission('read'), async (req, res) => {
   try {
-    const { guildId } = req.params
-    const today = new Date().toLocaleDateString('ru-RU')
-
+    const date = req.query.date ? String(req.query.date) : currentDate()
     const users = await prisma.guildUser.findMany({
-      where: { guildId, date: today },
+      where: { guildId: req.params.guildId, date },
+      orderBy: { name: 'asc' },
     })
-
-    const online = users.filter(u => u.status === 'online')
-    const afk = users.filter(u => u.status === 'afk')
-    const offline = users.filter(u => u.status === 'offline')
-
-    res.json({
-      date: today,
-      online: online.map(u => ({ name: u.name, time: u.time })),
-      afk: afk.map(u => ({ name: u.name, time: u.time, reason: u.reason })),
-      offline: offline.map(u => ({ name: u.name, time: u.time })),
+    const byStatus = (status) => users.filter((user) => user.status === status)
+    return res.json({
+      date,
+      online: byStatus('online').map((user) => ({ name: user.name, time: user.time })),
+      afk: byStatus('afk').map((user) => ({ name: user.name, time: user.time, reason: user.reason })),
+      offline: byStatus('offline').map((user) => ({ name: user.name, time: user.time })),
       total: users.length,
     })
   } catch (error) {
     console.error('Get table error:', error)
-    res.status(500).json({ error: 'Ошибка получения таблицы' })
+    return res.status(500).json({ error: 'Ошибка получения таблицы' })
   }
 })
 
-// Create new table
-router.post('/:guildId/table',
+router.post(
+  '/:guildId/table',
   requirePermission('write'),
   auditLog('TABLE', 'CREATE'),
   async (req, res) => {
     try {
-      const { guildId } = req.params
-      const today = new Date().toLocaleDateString('ru-RU')
-
-      // Clear today's data
-      await prisma.guildUser.deleteMany({
-        where: { guildId, date: today },
+      const date = currentDate()
+      const result = await prisma.guildUser.updateMany({
+        where: { guildId: req.params.guildId },
+        data: { date, status: 'offline', time: currentTime(), reason: null },
       })
-
-      res.json({ success: true, message: 'Таблица создана' })
+      return res.json({
+        success: true,
+        message: 'Новая таблица создана',
+        users: result.count,
+        date,
+      })
     } catch (error) {
       console.error('Create table error:', error)
-      res.status(500).json({ error: 'Ошибка создания таблицы' })
+      return res.status(500).json({ error: 'Ошибка создания таблицы' })
     }
   }
 )
 
-// Clear table
-router.delete('/:guildId/table',
+router.delete(
+  '/:guildId/table',
   requirePermission('delete'),
   auditLog('TABLE', 'DELETE'),
   async (req, res) => {
     try {
-      const { guildId } = req.params
-      const today = new Date().toLocaleDateString('ru-RU')
-
-      const result = await prisma.guildUser.deleteMany({
-        where: { guildId, date: today },
+      const date = req.query.date ? String(req.query.date) : currentDate()
+      const result = await prisma.guildUser.updateMany({
+        where: { guildId: req.params.guildId, date },
+        data: { status: null, time: null, reason: null, date: null },
       })
-
-      res.json({ 
-        success: true, 
-        message: 'Таблица очищена',
-        deleted: result.count,
+      return res.json({
+        success: true,
+        message: 'Таблица очищена без удаления участников',
+        cleared: result.count,
       })
     } catch (error) {
       console.error('Clear table error:', error)
-      res.status(500).json({ error: 'Ошибка очистки таблицы' })
+      return res.status(500).json({ error: 'Ошибка очистки таблицы' })
     }
   }
 )
 
-// Get table history
 router.get('/:guildId/table/history', requirePermission('read'), async (req, res) => {
   try {
     const { guildId } = req.params
-    const { date } = req.query
-
-    const where: any = { guildId }
-    if (date) where.date = date
+    const where = { guildId, date: { not: null } }
+    if (req.query.date) where.date = String(req.query.date)
 
     const history = await prisma.guildUser.groupBy({
       by: ['date'],
       where,
-      _count: {
-        userId: true,
-      },
+      _count: { userId: true },
     })
-
-    const historyWithStats = await Promise.all(
-      history.map(async (h) => {
-        const onlineCount = await prisma.guildUser.count({
-          where: { guildId, date: h.date, status: 'online' },
-        })
-
-        return {
-          date: h.date,
-          totalUsers: h._count.userId,
-          onlineCount,
-        }
-      })
-    )
-
-    res.json(historyWithStats.sort((a, b) => 
-      new Date(b.date).getTime() - new Date(a.date).getTime()
-    ))
+    const result = await Promise.all(history.map(async (entry) => ({
+      date: entry.date,
+      totalUsers: entry._count.userId,
+      onlineCount: await prisma.guildUser.count({
+        where: { guildId, date: entry.date, status: 'online' },
+      }),
+    })))
+    result.sort((left, right) => parseRuDate(right.date) - parseRuDate(left.date))
+    return res.json(result)
   } catch (error) {
     console.error('Get history error:', error)
-    res.status(500).json({ error: 'Ошибка получения истории' })
+    return res.status(500).json({ error: 'Ошибка получения истории' })
   }
 })
 

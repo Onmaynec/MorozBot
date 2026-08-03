@@ -5,151 +5,132 @@ import { auditLog } from '../middleware/audit.js'
 
 const router = Router()
 const prisma = new PrismaClient()
+const USER_ROLES = new Set(['OWNER', 'ADMIN', 'MODERATOR', 'EDITOR', 'VIEWER', 'MEMBER', 'GUEST'])
+const today = () => new Date().toLocaleDateString('ru-RU')
 
-// List users
 router.get('/:guildId/users', requirePermission('read'), async (req, res) => {
   try {
     const { guildId } = req.params
-    const { date, status } = req.query
-
-    const where: any = { guildId }
-    if (date) where.date = date
+    const date = req.query.date ? String(req.query.date) : today()
+    const status = req.query.status ? String(req.query.status) : null
+    const where = { guildId }
+    if (req.query.date) where.date = date
     if (status) where.status = status
 
     const users = await prisma.guildUser.findMany({
       where,
-      orderBy: { name: 'asc' },
+      orderBy: [{ role: 'asc' }, { name: 'asc' }],
     })
+    const stats = await prisma.userStat.findMany({
+      where: { guildId, date, userId: { in: users.map((user) => user.userId) } },
+    })
+    const statsByUser = new Map(stats.map((entry) => [entry.userId, entry]))
 
-    // Get stats for each user
-    const usersWithStats = await Promise.all(
-      users.map(async (user) => {
-        const stats = await prisma.userStat.findFirst({
-          where: {
-            userId: user.userId,
-            guildId,
-            date: date || new Date().toLocaleDateString('ru-RU'),
-          },
-        })
-
-        return {
-          userId: user.userId,
-          name: user.name,
-          status: user.status,
-          time: user.time,
-          reason: user.reason,
-          role: user.role,
-          onlineHours: stats?.onlineHours || 0,
-          changesCount: stats?.changesCount || 0,
-          updatedAt: user.updatedAt,
-        }
-      })
-    )
-
-    res.json(usersWithStats)
+    return res.json(users.map((user) => {
+      const userStats = statsByUser.get(user.userId)
+      return {
+        userId: user.userId,
+        name: user.name,
+        status: user.status,
+        time: user.time,
+        reason: user.reason,
+        date: user.date,
+        role: user.role,
+        onlineHours: userStats?.onlineHours || 0,
+        afkHours: userStats?.afkHours || 0,
+        changesCount: userStats?.changesCount || 0,
+        updatedAt: user.updatedAt,
+      }
+    }))
   } catch (error) {
     console.error('List users error:', error)
-    res.status(500).json({ error: 'Ошибка получения пользователей' })
+    return res.status(500).json({ error: 'Ошибка получения пользователей' })
   }
 })
 
-// Get user details
 router.get('/:guildId/users/:userId', requirePermission('read'), async (req, res) => {
   try {
     const { guildId, userId } = req.params
-
     const user = await prisma.guildUser.findUnique({
-      where: {
-        userId_guildId: { userId, guildId },
-      },
+      where: { userId_guildId: { userId, guildId } },
+      include: { user: true },
     })
+    if (!user) return res.status(404).json({ error: 'Пользователь не найден' })
 
-    if (!user) {
-      return res.status(404).json({ error: 'Пользователь не найден' })
-    }
-
-    // Get user stats
     const stats = await prisma.userStat.findMany({
       where: { userId, guildId },
-      orderBy: { date: 'desc' },
+      orderBy: { createdAt: 'desc' },
       take: 30,
     })
-
-    res.json({
-      ...user,
-      stats,
-    })
+    return res.json({ ...user, stats })
   } catch (error) {
     console.error('Get user error:', error)
-    res.status(500).json({ error: 'Ошибка получения пользователя' })
+    return res.status(500).json({ error: 'Ошибка получения пользователя' })
   }
 })
 
-// Get user stats
 router.get('/:guildId/users/:userId/stats', requirePermission('read'), async (req, res) => {
   try {
     const { guildId, userId } = req.params
-
     const stats = await prisma.userStat.findMany({
       where: { userId, guildId },
-      orderBy: { date: 'desc' },
+      orderBy: { createdAt: 'desc' },
     })
-
-    const totalHours = stats.reduce((sum, s) => sum + s.onlineHours, 0)
-    const totalChanges = stats.reduce((sum, s) => sum + s.changesCount, 0)
-
-    res.json({
+    const totalHours = stats.reduce((sum, entry) => sum + entry.onlineHours, 0)
+    const totalAfkHours = stats.reduce((sum, entry) => sum + entry.afkHours, 0)
+    const totalChanges = stats.reduce((sum, entry) => sum + entry.changesCount, 0)
+    return res.json({
       daily: stats,
       summary: {
         totalHours,
+        totalAfkHours,
         totalChanges,
         averageHoursPerDay: totalHours / (stats.length || 1),
       },
     })
   } catch (error) {
     console.error('Get user stats error:', error)
-    res.status(500).json({ error: 'Ошибка получения статистики' })
+    return res.status(500).json({ error: 'Ошибка получения статистики' })
   }
 })
 
-// Get user history
 router.get('/:guildId/users/:userId/history', requirePermission('read'), async (req, res) => {
   try {
-    const { guildId, userId } = req.params
-
     const history = await prisma.statusHistory.findMany({
-      where: { userId, guildId },
+      where: { userId: req.params.userId, guildId: req.params.guildId },
       orderBy: { createdAt: 'desc' },
-      take: 50,
+      take: 100,
     })
-
-    res.json(history)
+    return res.json(history)
   } catch (error) {
     console.error('Get user history error:', error)
-    res.status(500).json({ error: 'Ошибка получения истории' })
+    return res.status(500).json({ error: 'Ошибка получения истории' })
   }
 })
 
-// Update user role
-router.patch('/:guildId/users/:userId/role',
+router.patch(
+  '/:guildId/users/:userId/role',
   requirePermission('manage_users'),
   auditLog('USER', 'UPDATE'),
   async (req, res) => {
     try {
-      const { guildId, userId } = req.params
-      const { role } = req.body
+      const role = String(req.body.role || '').toUpperCase()
+      if (!USER_ROLES.has(role)) return res.status(400).json({ error: 'Неизвестная роль' })
+      if (role === 'OWNER' && req.guildUser.role !== 'OWNER') {
+        return res.status(403).json({ error: 'Назначать владельца может только владелец' })
+      }
 
       const user = await prisma.guildUser.update({
         where: {
-          userId_guildId: { userId, guildId },
+          userId_guildId: { userId: req.params.userId, guildId: req.params.guildId },
         },
         data: { role },
       })
-
-      res.json(user)
+      return res.json(user)
     } catch (error) {
+      if (error?.code === 'P2025') return res.status(404).json({ error: 'Пользователь не найден' })
       console.error('Update role error:', error)
-      res.status(500).json({ error: 'Ошибка обновления роли' })
+      return res.status(500).json({ error: 'Ошибка обновления роли' })
     }
   }
 )

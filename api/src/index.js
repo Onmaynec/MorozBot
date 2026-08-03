@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 
-import 'dotenv/config'
 import express from 'express'
 import cors from 'cors'
 import helmet from 'helmet'
 import rateLimit from 'express-rate-limit'
 import winston from 'winston'
+import { mkdirSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
+import { env, validateEnv } from './config/env.js'
 import { authRouter } from './routes/auth.js'
 import { guildsRouter } from './routes/guilds.js'
 import { usersRouter } from './routes/users.js'
@@ -16,136 +19,93 @@ import { exportsRouter } from './routes/exports.js'
 import { errorHandler } from './middleware/errorHandler.js'
 import { authMiddleware } from './middleware/auth.js'
 
-// Logger
+validateEnv()
+
+const currentDir = dirname(fileURLToPath(import.meta.url))
+const apiRoot = resolve(currentDir, '..')
+const logsDir = resolve(apiRoot, 'logs')
+mkdirSync(logsDir, { recursive: true })
+
 const logger = winston.createLogger({
-  level: 'info',
-  format: winston.format.combine(
-    winston.format.timestamp(),
-    winston.format.json()
-  ),
+  level: env.nodeEnv === 'development' ? 'debug' : 'info',
+  format: winston.format.combine(winston.format.timestamp(), winston.format.json()),
   transports: [
     new winston.transports.Console(),
-    new winston.transports.File({ filename: 'logs/error.log', level: 'error' }),
-    new winston.transports.File({ filename: 'logs/combined.log' }),
+    new winston.transports.File({ filename: resolve(logsDir, 'error.log'), level: 'error' }),
+    new winston.transports.File({ filename: resolve(logsDir, 'combined.log') }),
   ],
 })
 
 const app = express()
-const PORT = process.env.API_PORT || 3001
-
-// ====================
-// Security Middleware
-// ====================
-
-// Helmet - security headers
-app.use(helmet({
-  contentSecurityPolicy: {
-    directives: {
-      defaultSrc: ["'self'"],
-      styleSrc: ["'self'", "'unsafe-inline'"],
-      scriptSrc: ["'self'"],
-      imgSrc: ["'self'", "data:", "https:"],
+app.disable('x-powered-by')
+app.use(helmet())
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (!origin || env.adminPanelOrigins.includes(origin)) return callback(null, true)
+      return callback(new Error('Источник запроса не разрешён CORS'))
     },
-  },
-}))
+    credentials: true,
+  })
+)
+app.use(express.json({ limit: '2mb' }))
+app.use(express.urlencoded({ extended: true, limit: '2mb' }))
 
-// CORS
-app.use(cors({
-  origin: process.env.ADMIN_PANEL_URL || 'http://localhost:3000',
-  credentials: true,
-}))
+app.use(
+  rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 300,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: { error: 'Слишком много запросов, попробуйте позже' },
+  })
+)
 
-// Body parsing
-app.use(express.json({ limit: '10mb' }))
-app.use(express.urlencoded({ extended: true }))
-
-// ====================
-// Rate Limiting (DDOS Protection)
-// ====================
-
-// General rate limiter
-const generalLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100, // limit each IP to 100 requests per windowMs
-  message: {
-    error: 'Слишком много запросов, попробуйте позже',
-  },
-  standardHeaders: true,
-  legacyHeaders: false,
-})
-
-// Strict rate limiter for auth endpoints
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 5,
-  message: {
-    error: 'Слишком много попыток входа, попробуйте позже',
-  },
+  limit: 10,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
   skipSuccessfulRequests: true,
+  message: { error: 'Слишком много попыток входа, попробуйте позже' },
 })
 
-// API rate limiter
 const apiLimiter = rateLimit({
-  windowMs: 60 * 1000, // 1 minute
-  max: 60,
-  message: {
-    error: 'Превышен лимит запросов к API',
-  },
+  windowMs: 60 * 1000,
+  limit: 120,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { error: 'Превышен лимит запросов к API' },
 })
 
-app.use(generalLimiter)
-
-// ====================
-// Routes
-// ====================
-
-// Health check
 app.get('/health', (req, res) => {
-  res.json({
-    status: 'ok',
-    timestamp: new Date().toISOString(),
-    version: '3.0.0',
-  })
+  res.json({ status: 'ok', timestamp: new Date().toISOString(), version: '3.1.0' })
 })
 
-// Auth routes (with stricter rate limit)
 app.use('/api/auth', authLimiter, authRouter)
-
-// Protected API routes
 app.use('/api', apiLimiter, authMiddleware)
 app.use('/api/guilds', guildsRouter)
-app.use('/api/users', usersRouter)
-app.use('/api/tables', tablesRouter)
-app.use('/api/audit', auditRouter)
-app.use('/api/exports', exportsRouter)
+app.use('/api/guilds', usersRouter)
+app.use('/api/guilds', tablesRouter)
+app.use('/api/guilds', auditRouter)
+app.use('/api/guilds', exportsRouter)
 
-// ====================
-// Error Handling
-// ====================
-
+app.use((req, res) => res.status(404).json({ error: 'Маршрут не найден' }))
 app.use(errorHandler)
 
-// 404 handler
-app.use((req, res) => {
-  res.status(404).json({ error: 'Not found' })
+const server = app.listen(env.apiPort, () => {
+  logger.info('API server started', { port: env.apiPort, version: '3.1.0' })
+  console.log(`🚀 MorozBot API: http://localhost:${env.apiPort}`)
 })
 
-// ====================
-// Start Server
-// ====================
+function shutdown(signal) {
+  logger.info('Shutting down API server', { signal })
+  server.close((error) => {
+    if (error) process.exitCode = 1
+    process.exit()
+  })
+  setTimeout(() => process.exit(1), 10_000).unref()
+}
 
-app.listen(PORT, () => {
-  logger.info(`API server running on port ${PORT}`)
-  console.log(`🚀 API Server: http://localhost:${PORT}`)
-})
-
-// Graceful shutdown
-process.on('SIGTERM', () => {
-  logger.info('SIGTERM received, shutting down gracefully')
-  process.exit(0)
-})
-
-process.on('SIGINT', () => {
-  logger.info('SIGINT received, shutting down gracefully')
-  process.exit(0)
-})
+process.once('SIGTERM', () => shutdown('SIGTERM'))
+process.once('SIGINT', () => shutdown('SIGINT'))

@@ -1,0 +1,35 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Database
+*.sqlite
+*.sqlite-journal
+prisma/database.db
+prisma/database.sqlite
+
+# Runtime files
+logs/
+**/logs/
+storage/
+**/storage/
+*.log
+
+# Build and tooling
+dist/
+build/
+coverage/
+.vite/
+**/.vite/
+*.tsbuildinfo
+
+# OS and editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

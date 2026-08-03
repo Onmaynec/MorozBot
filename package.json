@@ -1,7 +1,7 @@
 {
-  "name": "contracts-bot-v3",
-  "version": "3.0.0",
-  "description": "Contracts Bot v3.0 - Full-featured Discord bot with React Admin Panel, REST API, and advanced security",
+  "name": "morozbot",
+  "version": "3.1.0",
+  "description": "MorozBot Discord contract tracker with an admin panel and REST API",
   "private": true,
   "workspaces": [
     "admin-panel",
@@ -9,22 +9,28 @@
     "bot"
   ],
   "scripts": {
-    "install:all": "npm install && cd admin-panel && npm install && cd ../api && npm install",
+    "install:all": "npm install",
     "dev": "concurrently \"npm run dev:api\" \"npm run dev:admin\"",
+    "dev:all": "concurrently \"npm run dev:api\" \"npm run dev:admin\" \"npm run dev:bot\"",
     "dev:api": "cd api && npm run dev",
     "dev:admin": "cd admin-panel && npm run dev",
     "dev:bot": "cd bot && npm run dev",
     "build": "cd admin-panel && npm run build",
     "start": "cd api && npm start",
+    "start:bot": "cd bot && npm start",
+    "check": "node scripts/check-syntax.mjs",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
-    "db:studio": "prisma studio",
-    "setup": "bash scripts/setup.sh"
-  },
-  "devDependencies": {
-    "concurrently": "^8.2.2"
+    "db:studio": "prisma studio"
   },
   "dependencies": {
     "@prisma/client": "^5.7.0"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2",
+    "prisma": "^5.7.0"
+  },
+  "engines": {
+    "node": ">=18.18.0"
   }
 }
