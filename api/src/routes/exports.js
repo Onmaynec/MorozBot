@@ -4,184 +4,202 @@ import { requirePermission } from '../middleware/auth.js'
 import { auditLog } from '../middleware/audit.js'
 import * as XLSX from 'xlsx'
 import { jsPDF } from 'jspdf'
-import 'jspdf-autotable'
+import autoTable from 'jspdf-autotable'
+import { mkdir, writeFile, access } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
 
 const router = Router()
 const prisma = new PrismaClient()
+const storageDir = fileURLToPath(new URL('../../storage/exports/', import.meta.url))
+const exportTypes = new Set(['excel', 'pdf', 'csv'])
+const extensions = { excel: 'xlsx', pdf: 'pdf', csv: 'csv' }
 
-// List exports
 router.get('/:guildId/exports', requirePermission('read'), async (req, res) => {
   try {
-    const { guildId } = req.params
-
-    const exports = await prisma.export.findMany({
-      where: { guildId },
+    const records = await prisma.export.findMany({
+      where: { guildId: req.params.guildId },
       orderBy: { createdAt: 'desc' },
+      take: 100,
     })
 
-    res.json(exports)
+    return res.json(records)
   } catch (error) {
     console.error('List exports error:', error)
-    res.status(500).json({ error: 'Ошибка получения экспортов' })
+    return res.status(500).json({ error: 'Ошибка получения экспортов' })
   }
 })
 
-// Create export
-router.post('/:guildId/exports',
+router.post(
+  '/:guildId/exports',
   requirePermission('read'),
   auditLog('EXPORT', 'CREATE'),
   async (req, res) => {
     try {
       const { guildId } = req.params
-      const { type, filters } = req.body
+      const type = String(req.body.type || '').toLowerCase()
+      const filters = req.body.filters && typeof req.body.filters === 'object'
+        ? req.body.filters
+        : {}
 
-      // Create export record
-      const exportRecord = await prisma.export.create({
+      if (!exportTypes.has(type)) {
+        return res.status(400).json({ error: 'Поддерживаются excel, pdf и csv' })
+      }
+
+      const filename = `export-${Date.now()}-${randomUUID().slice(0, 8)}.${extensions[type]}`
+      const record = await prisma.export.create({
         data: {
           guildId,
           userId: req.user.userId,
           type,
-          filename: `export-${Date.now()}.${type === 'excel' ? 'xlsx' : type === 'pdf' ? 'pdf' : 'csv'}`,
+          filename,
           status: 'processing',
-          filters: filters ? JSON.stringify(filters) : null,
+          filters: JSON.stringify(filters),
         },
       })
 
-      // Start export process (async)
-      processExport(exportRecord.id, guildId, type, filters)
-
-      res.json({
-        id: exportRecord.id,
+      void processExport(record.id, guildId, type, filters, filename)
+      return res.status(202).json({
+        id: record.id,
         status: 'processing',
-        message: 'Экспорт создан и обрабатывается',
+        message: 'Экспорт поставлен в очередь',
       })
     } catch (error) {
       console.error('Create export error:', error)
-      res.status(500).json({ error: 'Ошибка создания экспорта' })
+      return res.status(500).json({ error: 'Ошибка создания экспорта' })
     }
   }
 )
 
-// Download export
-router.get('/:guildId/exports/:exportId/download', requirePermission('read'), async (req, res) => {
-  try {
-    const { exportId } = req.params
+router.get(
+  '/:guildId/exports/:exportId/download',
+  requirePermission('read'),
+  async (req, res) => {
+    try {
+      const exportId = Number.parseInt(req.params.exportId, 10)
+      if (!Number.isInteger(exportId)) {
+        return res.status(400).json({ error: 'Некорректный идентификатор экспорта' })
+      }
 
-    const exportRecord = await prisma.export.findUnique({
-      where: { id: parseInt(exportId) },
-    })
+      const record = await prisma.export.findFirst({
+        where: { id: exportId, guildId: req.params.guildId },
+      })
 
-    if (!exportRecord) {
-      return res.status(404).json({ error: 'Экспорт не найден' })
+      if (!record) {
+        return res.status(404).json({ error: 'Экспорт не найден' })
+      }
+
+      if (record.status !== 'completed') {
+        return res.status(409).json({ error: 'Экспорт ещё не готов' })
+      }
+
+      const filePath = join(storageDir, record.filename)
+      await access(filePath, constants.R_OK)
+      res.setHeader('Cache-Control', 'private, no-store')
+      return res.download(filePath, record.filename)
+    } catch (error) {
+      if (error?.code === 'ENOENT') {
+        return res.status(410).json({ error: 'Файл экспорта больше недоступен' })
+      }
+      console.error('Download export error:', error)
+      return res.status(500).json({ error: 'Ошибка скачивания экспорта' })
     }
-
-    if (exportRecord.status !== 'completed') {
-      return res.status(400).json({ error: 'Экспорт ещё не готов' })
-    }
-
-    // In production, serve file from storage
-    // For demo, we'll generate on-the-fly
-    res.json({ message: 'Download endpoint - implement file storage' })
-  } catch (error) {
-    console.error('Download export error:', error)
-    res.status(500).json({ error: 'Ошибка скачивания' })
   }
-})
+)
 
-// Process export
-async function processExport(exportId: number, guildId: string, type: string, filters: any) {
+async function processExport(exportId, guildId, type, filters, filename) {
   try {
-    const today = new Date().toLocaleDateString('ru-RU')
-    
-    // Get data
+    const where = { guildId }
+    if (filters.date) where.date = String(filters.date)
+    if (filters.status) where.status = String(filters.status)
+
     const users = await prisma.guildUser.findMany({
-      where: {
-        guildId,
-        date: filters?.dateFrom || today,
-      },
+      where,
+      orderBy: { name: 'asc' },
     })
 
-    let buffer: Buffer
+    let buffer
+    if (type === 'excel') buffer = generateExcel(users)
+    else if (type === 'pdf') buffer = generatePDF(users)
+    else buffer = generateCSV(users)
 
-    if (type === 'excel') {
-      buffer = await generateExcel(users)
-    } else if (type === 'pdf') {
-      buffer = await generatePDF(users)
-    } else {
-      buffer = await generateCSV(users)
-    }
+    await mkdir(storageDir, { recursive: true })
+    await writeFile(join(storageDir, filename), buffer)
 
-    // Save file (in production, upload to S3 or similar)
-    // For now, just mark as completed
     await prisma.export.update({
       where: { id: exportId },
-      data: {
-        status: 'completed',
-        completedAt: new Date(),
-      },
+      data: { status: 'completed', completedAt: new Date() },
     })
   } catch (error) {
     console.error('Process export error:', error)
-    await prisma.export.update({
-      where: { id: exportId },
-      data: { status: 'failed' },
-    })
+    await prisma.export
+      .update({ where: { id: exportId }, data: { status: 'failed' } })
+      .catch(() => {})
   }
 }
 
-async function generateExcel(users: any[]): Promise<Buffer> {
-  const wb = XLSX.utils.book_new()
-  
-  const data = users.map(u => ({
-    'Имя': u.name,
-    'Статус': u.status,
-    'Время': u.time,
-    'Причина': u.reason || '-',
-    'Дата': u.date,
+function exportRows(users) {
+  return users.map((user) => ({
+    Имя: user.name || '-',
+    Статус: user.status || '-',
+    Время: user.time || '-',
+    Причина: user.reason || '-',
+    Дата: user.date || '-',
   }))
-
-  const ws = XLSX.utils.json_to_sheet(data)
-  XLSX.utils.book_append_sheet(wb, ws, 'Пользователи')
-
-  return XLSX.write(wb, { bookType: 'xlsx', type: 'buffer' })
 }
 
-async function generatePDF(users: any[]): Promise<Buffer> {
+function generateExcel(users) {
+  const workbook = XLSX.utils.book_new()
+  const worksheet = XLSX.utils.json_to_sheet(exportRows(users))
+  XLSX.utils.book_append_sheet(workbook, worksheet, 'Пользователи')
+  return XLSX.write(workbook, { bookType: 'xlsx', type: 'buffer' })
+}
+
+function generatePDF(users) {
   const doc = new jsPDF()
-  
-  // Title
-  doc.setFontSize(20)
-  doc.text('Отчёт по контрактам', 14, 20)
-  
-  doc.setFontSize(12)
-  doc.text(`Дата: ${new Date().toLocaleDateString('ru-RU')}`, 14, 30)
-  doc.text(`Всего пользователей: ${users.length}`, 14, 38)
+  doc.setFontSize(18)
+  doc.text('MorozBot export', 14, 20)
+  doc.setFontSize(11)
+  doc.text(`Created: ${new Date().toISOString()}`, 14, 29)
+  doc.text(`Users: ${users.length}`, 14, 36)
 
-  // Table
-  const tableData = users.map(u => [
-    u.name,
-    u.status,
-    u.time,
-    u.reason || '-',
-  ])
-
-  ;(doc as any).autoTable({
-    head: [['Имя', 'Статус', 'Время', 'Причина']],
-    body: tableData,
-    startY: 50,
-    styles: { font: 'helvetica', fontSize: 10 },
-    headStyles: { fillColor: [59, 130, 246] },
+  autoTable(doc, {
+    head: [['Name', 'Status', 'Time', 'Reason', 'Date']],
+    body: users.map((user) => [
+      user.name || '-',
+      user.status || '-',
+      user.time || '-',
+      user.reason || '-',
+      user.date || '-',
+    ]),
+    startY: 44,
+    styles: { font: 'helvetica', fontSize: 9 },
   })
 
   return Buffer.from(doc.output('arraybuffer'))
 }
 
-async function generateCSV(users: any[]): Promise<Buffer> {
+function csvCell(value) {
+  const text = String(value ?? '')
+  return `"${text.replaceAll('"', '""')}"`
+}
+
+function generateCSV(users) {
   const headers = ['Имя', 'Статус', 'Время', 'Причина', 'Дата']
-  const rows = users.map(u => [u.name, u.status, u.time, u.reason || '-', u.date])
-  
-  const csv = [headers, ...rows].map(row => row.join(',')).join('\n')
-  return Buffer.from('\ufeff' + csv, 'utf-8')
+  const rows = users.map((user) => [
+    user.name,
+    user.status,
+    user.time,
+    user.reason,
+    user.date,
+  ])
+  const csv = [headers, ...rows]
+    .map((row) => row.map(csvCell).join(','))
+    .join('\n')
+
+  return Buffer.from(`\ufeff${csv}`, 'utf-8')
 }
 
 export { router as exportsRouter }
