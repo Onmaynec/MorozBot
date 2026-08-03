@@ -1,317 +1,134 @@
-# Contracts Bot v3.0 🚀
+# MorozBot v3.1.0 ❄️
 
-Полнофункциональная система управления контрактами с React Admin Panel, REST API и продвинутой безопасностью.
+MorozBot — Discord-бот для синхронизации участников и их статусов, REST API на Express и административная панель на React.
 
-## ✨ Возможности
+## Что изменилось в v3.1
 
-### 🎨 React Admin Panel
-- 📊 Интерактивный дашборд с графиками
-- 👥 Управление пользователями и ролями
-- 📈 Статистика и аналитика активности
-- 📤 Экспорт в Excel/PDF/CSV
-- 🔐 Двухфакторная аутентификация
+- добавлен настоящий workspace `bot/` на Discord.js;
+- добавлены `/moroz status` и `/moroz sync`;
+- участники, серверы и присутствие синхронизируются с Prisma;
+- фиктивный вход заменён на Discord OAuth2;
+- добавлены активация 2FA, резервные коды и выход из сессии;
+- исправлены JavaScript-файлы с TypeScript-синтаксисом;
+- экспорт Excel/PDF/CSV теперь сохраняется и скачивается;
+- очистка таблицы больше не удаляет участников сервера;
+- исправлены маршруты API, связи Prisma и расчёт статистики;
+- добавлена проверка окружения, безопасный `.env.example` и `.gitignore`.
 
-### 🔌 REST API
-- Полный CRUD для всех сущностей
-- JWT аутентификация
-- Rate limiting (защита от DDOS)
-- Аудит всех действий
-- Ролевая модель доступа
+## Требования
 
-### 🛡️ Безопасность
-- Helmet (security headers)
-- CORS настройки
-- Rate limiting на всех уровнях
-- 2FA (TOTP)
-- Аудит логирование
+- Node.js 18.18 или новее;
+- Discord Application с Bot и OAuth2;
+- включённые Privileged Gateway Intents: **Server Members Intent** и **Presence Intent**.
 
-## 📁 Структура проекта
-
-```
-contracts-bot-v3/
-├── admin-panel/          # React + TypeScript + Tailwind
-│   ├── src/
-│   │   ├── components/   # UI компоненты
-│   │   ├── pages/        # Страницы приложения
-│   │   ├── stores/       # Zustand stores
-│   │   └── services/     # API клиент
-│   └── package.json
-├── api/                  # Express REST API
-│   ├── src/
-│   │   ├── routes/       # API роуты
-│   │   ├── middleware/   # Auth, audit, errors
-│   │   └── index.js      # Entry point
-│   └── package.json
-├── bot/                  # Discord Bot (v2 enhanced)
-├── prisma/
-│   └── schema.prisma     # Database schema
-└── package.json
-```
-
-## 🚀 Быстрый старт
-
-### 1. Установка
+## Установка
 
 ```bash
-# Клонируйте репозиторий
-git clone https://github.com/your-repo/contracts-bot-v3.git
-cd contracts-bot-v3
-
-# Установите все зависимости
-npm run install:all
-
-# Или вручную:
+git clone https://github.com/Onmaynec/MorozBot.git
+cd MorozBot
 npm install
-cd admin-panel && npm install
-cd ../api && npm install
-```
-
-### 2. Настройка окружения
-
-```bash
-# Скопируйте примеры конфигов
 cp .env.example .env
-cp api/.env.example api/.env
-
-# Отредактируйте переменные окружения
-nano .env
 ```
 
-**Основные переменные:**
+Заполните `.env`:
+
 ```env
-# Database
 DATABASE_URL="file:./database.sqlite"
-
-# JWT
-JWT_SECRET="your-super-secret-key"
-
-# API
+JWT_SECRET=случайная-строка-минимум-32-символа
 API_PORT=3001
 ADMIN_PANEL_URL=http://localhost:3000
 
-# Discord
-DISCORD_TOKEN=your_discord_token
-DISCORD_CLIENT_ID=your_client_id
+DISCORD_TOKEN=токен_бота
+DISCORD_CLIENT_ID=id_приложения
+DISCORD_CLIENT_SECRET=oauth2_secret
+DISCORD_REDIRECT_URI=http://localhost:3000/auth/callback
 ```
 
-### 3. База данных
+Подготовьте базу:
 
 ```bash
-# Генерация клиента Prisma
 npm run db:generate
-
-# Миграции
-npm run db:migrate
-
-# GUI для БД (опционально)
-npm run db:studio
+npm run db:migrate -- --name v3_1_stabilization
 ```
 
-### 4. Запуск
+## Запуск
 
 ```bash
-# Запуск всего (API + Admin Panel)
+# API + Admin Panel
 npm run dev
 
-# Или по отдельности:
-npm run dev:api      # API на http://localhost:3001
-npm run dev:admin    # Admin Panel на http://localhost:3000
-npm run dev:bot      # Discord Bot
+# API + Admin Panel + Discord Bot
+npm run dev:all
 ```
 
-## 📊 Admin Panel
+По отдельности:
 
-### Дашборд
-- Общая статистика сервера
-- Графики активности по часам/дням
-- Текущее распределение статусов
-- Последние изменения
-
-### Пользователи
-- Список всех участников
-- Фильтрация по статусу и роли
-- Топ активных пользователей
-- История изменений статуса
-- Управление ролями
-
-### Таблицы
-- Текущая таблица контрактов
-- История таблиц
-- Создание/очистка таблиц
-
-### Статистика
-- Активность по часам
-- Активность по дням недели
-- Распределение по ролям
-- Топ пользователей
-- Экспорт данных
-
-### Аудит
-- Лог всех действий
-- Фильтрация по действиям
-- Экспорт логов
-- IP и User-Agent
-
-### Экспорт
-- Excel (.xlsx)
-- PDF (.pdf)
-- CSV (.csv)
-- Фильтрация по датам
-
-### Настройки
-- Язык интерфейса
-- Часовой пояс
-- Автоматические таблицы
-- Уведомления
-- Двухфакторная аутентификация
-
-## 🔐 Ролевая модель
-
-| Роль | Права |
-|------|-------|
-| **OWNER** | Полный доступ |
-| **ADMIN** | Чтение, запись, удаление, управление пользователями и настройками |
-| **MODERATOR** | Чтение, запись, управление пользователями, просмотр аудита |
-| **EDITOR** | Чтение, запись |
-| **VIEWER** | Только чтение |
-| **MEMBER** | Чтение своих данных |
-| **GUEST** | Ограниченный доступ |
-
-## 🛡️ Безопасность
-
-### Rate Limiting
-- Общий лимит: 100 запросов / 15 минут
-- Auth: 5 попыток / 15 минут
-- API: 60 запросов / минуту
-
-### 2FA
-- TOTP (Time-based One-Time Password)
-- QR-код для настройки
-- Резервные коды
-
-### Аудит
-- Логирование всех действий
-- IP адреса
-- User-Agent
-- Старые и новые значения
-
-## 📡 REST API Endpoints
-
-### Auth
-```
-POST /api/auth/login          # Вход
-POST /api/auth/2fa/verify     # Проверка 2FA
-POST /api/auth/2fa/setup      # Настройка 2FA
-POST /api/auth/2fa/disable    # Отключение 2FA
-GET  /api/auth/me             # Текущий пользователь
-```
-
-### Guilds
-```
-GET    /api/guilds                    # Список серверов
-GET    /api/guilds/:id                # Детали сервера
-PATCH  /api/guilds/:id/settings       # Обновить настройки
-GET    /api/guilds/:id/stats          # Статистика
-GET    /api/guilds/:id/activity       # Данные активности
-```
-
-### Users
-```
-GET    /api/guilds/:id/users                    # Список пользователей
-GET    /api/guilds/:id/users/:userId            # Детали пользователя
-GET    /api/guilds/:id/users/:userId/stats      # Статистика пользователя
-GET    /api/guilds/:id/users/:userId/history    # История статусов
-PATCH  /api/guilds/:id/users/:userId/role       # Изменить роль
-```
-
-### Tables
-```
-GET    /api/guilds/:id/table            # Текущая таблица
-POST   /api/guilds/:id/table            # Создать таблицу
-DELETE /api/guilds/:id/table            # Очистить таблицу
-GET    /api/guilds/:id/table/history    # История таблиц
-```
-
-### Audit
-```
-GET /api/guilds/:id/audit           # Логи аудита
-GET /api/guilds/:id/audit/export    # Экспорт логов
-```
-
-### Exports
-```
-GET  /api/guilds/:id/exports                    # Список экспортов
-POST /api/guilds/:id/exports                    # Создать экспорт
-GET  /api/guilds/:id/exports/:id/download       # Скачать файл
-```
-
-## 🗄️ Database Schema
-
-### Таблицы
-- **User** - Пользователи Discord
-- **GuildUser** - Пользователи на серверах (с ролями)
-- **GuildSettings** - Настройки серверов
-- **AuditLog** - Логи действий
-- **StatusHistory** - История изменений статусов
-- **Session** - Сессии авторизации
-- **TwoFactor** - Настройки 2FA
-- **ActivityStat** - Статистика активности
-- **UserStat** - Статистика пользователей
-- **Export** - Записи экспортов
-
-## 🧪 Разработка
-
-### Структура коммитов
-```
-feat: новая функция
-fix: исправление бага
-docs: документация
-style: форматирование
-refactor: рефакторинг
-test: тесты
-chore: рутина
-```
-
-### Запуск в development
 ```bash
-# Все сервисы
-npm run dev
-
-# Только API
 npm run dev:api
-
-# Только Admin Panel
 npm run dev:admin
-
-# Только Bot
 npm run dev:bot
 ```
 
-## 🚀 Деплой
+API: `http://localhost:3001`  
+Admin Panel: `http://localhost:3000`  
+Health check: `GET /health`
 
-### Требования
-- Node.js 18+
-- SQLite (или PostgreSQL для production)
-- PM2 (для production)
+## Discord OAuth2
 
-### Production build
-```bash
-# Сборка Admin Panel
-cd admin-panel && npm run build
+В Discord Developer Portal добавьте Redirect URL, совпадающий с `DISCORD_REDIRECT_URI`. Для входа фронтенд должен получить OAuth2 code со scope `identify email guilds` и отправить его в:
 
-# Запуск API
-npm start
+```http
+POST /api/auth/login
+Content-Type: application/json
+
+{
+  "code": "discord-oauth-code",
+  "guildId": "discord-guild-id"
+}
 ```
 
-### Docker (опционально)
+Пользователь увидит только серверы, где установлен MorozBot.
+
+## Команды бота
+
+- `/moroz status` — версия, аптайм и задержка;
+- `/moroz sync` — ручная синхронизация участников, доступна пользователям с Manage Server.
+
+Для быстрой регистрации команд во время разработки задайте `DISCORD_GUILD_ID`. Без него команды регистрируются глобально и могут появиться с задержкой.
+
+## Проверка кода
+
 ```bash
-docker-compose up -d
+npm run check
+npm run build
 ```
 
-## 📄 Лицензия
+## Безопасность
 
-MIT License - свободное использование и модификация.
+В старой версии в Git был опубликован Discord-токен. Удаление `.env` из текущей ветки **не удаляет секрет из истории Git**. Обязательно сбросьте старый токен в Discord Developer Portal и создайте новый. Аналогично замените старый `JWT_SECRET`.
 
----
+Не добавляйте `.env`, базы данных, логи, экспортированные файлы и `node_modules` в Git.
 
-**Создано с ❤️ для управления контрактами**
+## Основные API-маршруты
+
+```text
+POST /api/auth/login
+POST /api/auth/2fa/verify
+POST /api/auth/2fa/setup
+POST /api/auth/2fa/enable
+POST /api/auth/2fa/disable
+POST /api/auth/logout
+GET  /api/auth/me
+
+GET   /api/guilds
+GET   /api/guilds/:guildId
+PATCH /api/guilds/:guildId/settings
+GET   /api/guilds/:guildId/users
+GET   /api/guilds/:guildId/table
+GET   /api/guilds/:guildId/audit
+POST  /api/guilds/:guildId/exports
+```
+
+## Лицензия
+
+MIT
