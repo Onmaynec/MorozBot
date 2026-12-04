@@ -14,7 +14,7 @@ export const authMiddleware = async (req, res, next) => {
     const token = authHeader.substring(7)
     
     // Verify token
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'your-secret-key')
+    const decoded = jwt.verify(token, process.env.JWT_SECRET)
     
     // Check session in database
     const session = await prisma.session.findUnique({

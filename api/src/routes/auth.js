@@ -8,7 +8,10 @@ import { PrismaClient } from '@prisma/client'
 const router = Router()
 const prisma = new PrismaClient()
 
-const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key'
+const JWT_SECRET = process.env.JWT_SECRET
+if (!JWT_SECRET || JWT_SECRET.length < 32 || /^(your[-_]|change[-_]|example|placeholder)/i.test(JWT_SECRET)) {
+  throw new Error('JWT_SECRET должен быть случайной строкой не короче 32 символов')
+}
 const JWT_EXPIRES_IN = '7d'
 
 // Discord OAuth login

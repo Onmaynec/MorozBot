@@ -1,0 +1,19 @@
+# Локальная конфигурация и секреты
+.env
+.env.*
+!.env.example
+
+# Зависимости и результаты сборки
+node_modules/
+dist/
+build/
+coverage/
+
+# Рабочие данные и журналы
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+logs/
+backups/
+uploads/

@@ -1,6 +1,9 @@
-# Contracts Bot v3.0 🚀
+# MorozBot — Contracts Bot v3.0
 
-Полнофункциональная система управления контрактами с React Admin Panel, REST API и продвинутой безопасностью.
+Система управления контрактами для Discord с React Admin Panel и REST API.
+
+> **Состояние:** предварительная версия. Вход в v3.0 использует демонстрационную проверку и не подходит для публичного развёртывания. Переход на проверяемый OAuth2 выполняется в отдельной разработке.
+> Если проект использовался ранее, отзовите ранее опубликованный токен Discord и замените JWT_SECRET. Удаление файла из текущей ветки не удаляет его из истории Git. Никогда не коммитьте .env.
 
 ## ✨ Возможности
 
@@ -54,8 +57,8 @@ contracts-bot-v3/
 
 ```bash
 # Клонируйте репозиторий
-git clone https://github.com/your-repo/contracts-bot-v3.git
-cd contracts-bot-v3
+git clone https://github.com/Onmaynec/MorozBot.git
+cd MorozBot
 
 # Установите все зависимости
 npm run install:all
@@ -71,7 +74,8 @@ cd ../api && npm install
 ```bash
 # Скопируйте примеры конфигов
 cp .env.example .env
-cp api/.env.example api/.env
+# API запускается из api/: локальный файл окружения также нужен там.
+cp .env api/.env
 
 # Отредактируйте переменные окружения
 nano .env
@@ -83,7 +87,7 @@ nano .env
 DATABASE_URL="file:./database.sqlite"
 
 # JWT
-JWT_SECRET="your-super-secret-key"
+JWT_SECRET=
 
 # API
 API_PORT=3001
